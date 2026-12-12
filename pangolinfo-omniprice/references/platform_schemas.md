@@ -1,0 +1,52 @@
+# Pangolinfo OmniPrice Platform Schemas & API Reference
+
+All requests target `https://scrapeapi.pangolinfo.com` using:
+- `Authorization: Bearer <PANGOLINFO_API_KEY>`
+- `Content-Type: application/json`
+- `X-Pangolinfo-Client-Source: skill`
+
+## 1. Supported Platforms & Country Codes
+
+| Platform | Search Endpoint | Detail / Reviews Endpoints | Supported Countries | Default Search Cost |
+| --- | --- | --- | --- | --- |
+| `amazon` | `POST /api/v1/scrape` (`parserName: "amzKeyword"`) | `POST /api/v1/scrape` (`amzProductDetail` / `amzReviewV2`) | `US, CA, GB/UK, DE, FR, IT, ES, JP, AU, MX, BR, IN, AE, SA, NL, PL, SE` | 1 credit / call |
+| `walmart` | `POST /api/v1/ecommerce/walmart/search` | `/api/v1/ecommerce/walmart/{product-detail,reviews,product-summary}` | `US, CA` | 1 credit / call |
+| `bestbuy` | `POST /api/v1/ecommerce/bestbuy/search` | `/api/v1/ecommerce/bestbuy/{product-detail,reviews,product-summary}` | `US, CA` | 1 credit / call |
+| `shopify` | `POST /api/v1/ecommerce/shopify/search` (requires `domain`) | `/api/v1/ecommerce/shopify/{product-detail,reviews,product-summary}` | Any public Shopify HTTPS domain | 1 credit / call |
+| `costco` | `POST /api/v1/ecommerce/costco/search` | `/api/v1/ecommerce/costco/{product-detail,reviews,product-summary}` | `US, CA` | 1 credit / call |
+| `samsclub` | `POST /api/v1/ecommerce/samsclub/search` | `/api/v1/ecommerce/samsclub/{product-detail,reviews,product-summary}` | `US` | 1 credit / call |
+| `target` | `POST /api/v1/ecommerce/target/search` | `/api/v1/ecommerce/target/{product-detail,reviews,product-summary}` | `US` | 1 credit / call |
+| `tiktok` | `POST /api/v1/ecommerce/tiktok/search` | `/api/v1/ecommerce/tiktok/{product-detail,reviews,product-summary}` | `US` | 1 credit / call |
+| `naver` | `POST /api/v1/ecommerce/naver/search` | `/api/v1/ecommerce/naver/{product-detail,reviews,product-summary}` | `KR` | 1 credit / call |
+
+## 2. Amazon Marketplace Mapping
+
+| Country | Domain | Default Zipcode | Currency |
+| --- | --- | --- | --- |
+| `US` | `www.amazon.com` | `10041` | `USD` |
+| `CA` | `www.amazon.ca` | `M5V 2T6` | `CAD` |
+| `GB` / `UK` | `www.amazon.co.uk` | `SW1A 1AA` | `GBP` |
+| `DE` | `www.amazon.de` | `10115` | `EUR` |
+| `FR` | `www.amazon.fr` | `75001` | `EUR` |
+| `IT` | `www.amazon.it` | `00100` | `EUR` |
+| `ES` | `www.amazon.es` | `28001` | `EUR` |
+| `JP` | `www.amazon.co.jp` | `100-0001` | `JPY` |
+| `AU` | `www.amazon.com.au` | `2000` | `AUD` |
+| `MX` | `www.amazon.com.mx` | `06600` | `MXN` |
+| `BR` | `www.amazon.com.br` | `01310-100` | `BRL` |
+| `IN` | `www.amazon.in` | `110001` | `INR` |
+| `AE` | `www.amazon.ae` | (none) | `AED` |
+| `SA` | `www.amazon.sa` | (none) | `SAR` |
+| `NL` | `www.amazon.nl` | `1011` | `EUR` |
+| `PL` | `www.amazon.pl` | `00-001` | `PLN` |
+| `SE` | `www.amazon.se` | `111 20` | `SEK` |
+
+## 3. Credit Pricing & Error Handling Guardrails
+
+- **Search**: `1.0` credit per platform call.
+- **Non-Amazon Product Detail**: `0.8` credits per call.
+- **Non-Amazon Reviews**: `0.8` credits per review returned. Native page sizes are fixed on several US sites (Walmart US = `10` → `8.0` credits/call, Best Buy US = `20` → `16.0` credits/call, TikTok = `5` → `4.0` credits/call); `omni_voc.py` omits `pageSize` to honor each site's native page size and accounts for the exact native page cost in its credit circuit-breaker before trimming output to `--max-reviews`.
+- **Amazon Reviews (`amzReviewV2`)**: `5.0` credits per page.
+- **Amazon `code: 9206` (ASIN Redirect)**: Do NOT retry the same ASIN in a loop; record the redirect notice and skip or switch candidate.
+- **Non-Amazon HTTP 404 / `PRODUCT_NOT_FOUND` (`retryable: false`)**: Product is delisted/unavailable; do NOT retry.
+- **Credit Circuit-Breaker**: Default hard budget cap `MAX_POINT_BUDGET = 35.0` credits per task. Quick Price Check targets `4–6` credits; C-end standard targets `10–16` credits; B-end deep research targets `18–30` credits.

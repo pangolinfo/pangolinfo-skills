@@ -276,7 +276,9 @@ def fetch_ecom_voc(
     if platform != "shopify":
         base_body["country"] = country
     if product_id and platform != "shopify":
-        base_body["productId"] = product_id
+        # Sam's Club gateway validates productId as numeric; omit alphanumeric P03.../prod... when productUrl is provided
+        if not (platform == "samsclub" and product_url and not product_id.isdigit()):
+            base_body["productId"] = product_id
     if product_url:
         base_body["productUrl"] = product_url
     if not base_body.get("productId") and not base_body.get("productUrl"):

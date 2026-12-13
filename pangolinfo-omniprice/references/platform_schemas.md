@@ -9,7 +9,7 @@ All requests target `https://scrapeapi.pangolinfo.com` using:
 
 | Platform | Search Endpoint | Detail / Reviews Endpoints | Supported Countries | Default Search Cost |
 | --- | --- | --- | --- | --- |
-| `amazon` | `POST /api/v1/scrape` (`parserName: "amzKeyword"`) | `POST /api/v1/scrape` (`amzProductDetail` / `amzReviewV2`) | `US, CA, GB/UK, DE, FR, IT, ES, JP, AU, MX, BR, IN, AE, SA, NL, PL, SE` | 1 credit / call |
+| `amazon` | `POST /api/v1/scrape` (`parserName: "amzKeyword"`) | `POST /api/v1/scrape` (`amzProductDetail` / `amzReviewV2`) | `US, CA, GB/UK, DE, FR, IT, ES, JP, AU, MX, BR, IN, AE, BE, NL, PL, SE` | 1 credit / call |
 | `walmart` | `POST /api/v1/ecommerce/walmart/search` | `/api/v1/ecommerce/walmart/{product-detail,reviews,product-summary}` | `US, CA` | 1 credit / call |
 | `bestbuy` | `POST /api/v1/ecommerce/bestbuy/search` | `/api/v1/ecommerce/bestbuy/{product-detail,reviews,product-summary}` | `US, CA` | 1 credit / call |
 | `shopify` | `POST /api/v1/ecommerce/shopify/search` (requires `domain`) | `/api/v1/ecommerce/shopify/{product-detail,reviews,product-summary}` | Any public Shopify HTTPS domain | 1 credit / call |
@@ -36,7 +36,7 @@ All requests target `https://scrapeapi.pangolinfo.com` using:
 | `BR` | `www.amazon.com.br` | `01310-100` | `BRL` |
 | `IN` | `www.amazon.in` | `110001` | `INR` |
 | `AE` | `www.amazon.ae` | (none) | `AED` |
-| `SA` | `www.amazon.sa` | (none) | `SAR` |
+| `BE` | `www.amazon.com.be` | `1000` | `EUR` |
 | `NL` | `www.amazon.nl` | `1011` | `EUR` |
 | `PL` | `www.amazon.pl` | `00-001` | `PLN` |
 | `SE` | `www.amazon.se` | `111 20` | `SEK` |
@@ -49,4 +49,12 @@ All requests target `https://scrapeapi.pangolinfo.com` using:
 - **Amazon Reviews (`amzReviewV2`)**: `5.0` credits per page.
 - **Amazon `code: 9206` (ASIN Redirect)**: Do NOT retry the same ASIN in a loop; record the redirect notice and skip or switch candidate.
 - **Non-Amazon HTTP 404 / `PRODUCT_NOT_FOUND` (`retryable: false`)**: Product is delisted/unavailable; do NOT retry.
-- **Credit Circuit-Breaker**: Default hard budget cap `MAX_POINT_BUDGET = 35.0` credits per task. Quick Price Check targets `4–6` credits; C-end standard targets `10–16` credits; B-end deep research targets `18–30` credits.
+- **Credit Circuit-Breaker**: Default hard budget cap `MAX_POINT_BUDGET = 35.0` credits per task. Quick Price Check targets `4–6` credits (`15s` per-platform timeout); C-end standard targets `10–16` credits (`15s` search / `25s` VOC); B-end deep research targets `18–30` credits (`45s` search / `60s` VOC / `30–105s` B2B add-ons).
+
+## 4. Optional B-end Deep-Research Add-on APIs (`scripts/omni_b2b.py`)
+
+| Subcommand | Endpoint | Default Timeout | Credit Cost | Retry & Guardrail Rules |
+| --- | --- | --- | --- | --- |
+| `trends` | `POST /api/v2/google/trends` | `30s` | `~1.5` credits / call | 1–5 keywords per call; returns 12m relative interest (0–100), rising/Breakout queries, and regional heatmap. |
+| `profit` | `POST /api/v1/revenue-calculator` | `105s` (max `180s`) | Fixed `5.0` credits on success | Supports Amazon `US` / `JP` only. Response omits `pointCost` (script records `5.0`). `code: 8000` = not found (unbilled). On timeout/5xx (`outcome_unknown`), **DO NOT auto-retry**. |
+| `alexa` | `POST /api/v2/amazon/alexa-questions` | `120s` (`240s` with answers) | `5.0` credits questions-only; `+20` per answered region (`0 / 5 / 25 / 45`) | Default `includeAnswers=false` (5 credits). Passing `--include-answers` with `region=all` requires explicit user confirmation and `--max-budget 45`. |

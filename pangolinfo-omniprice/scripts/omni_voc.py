@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 API_ORIGIN = "https://scrapeapi.pangolinfo.com"
 DEFAULT_MAX_BUDGET = 35.0
+DEFAULT_TIMEOUT_STANDARD = 25.0
+DEFAULT_TIMEOUT_FULL = 60.0
 CLIENT_SOURCE = "skill"
 
 AMAZON_DOMAINS: Dict[str, str] = {
@@ -39,7 +41,7 @@ AMAZON_DOMAINS: Dict[str, str] = {
     "BR": "www.amazon.com.br",
     "IN": "www.amazon.in",
     "AE": "www.amazon.ae",
-    "SA": "www.amazon.sa",
+    "BE": "www.amazon.com.be",
     "NL": "www.amazon.nl",
     "PL": "www.amazon.pl",
     "SE": "www.amazon.se",
@@ -101,6 +103,15 @@ def post_json(path: str, payload: Dict[str, Any], api_key: str, timeout: float) 
         if isinstance(reason, (socket.timeout, TimeoutError)) or "timed out" in str(reason).lower():
             return 504, {"code": 504, "message": f"Request timed out after {timeout}s"}
         return 502, {"code": 502, "message": f"Network error: {reason}"}
+
+
+def parse_rating_float(raw: Any) -> Optional[float]:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return round(float(raw), 2)
+    m = re.search(r"\d+(?:\.\d+)?", str(raw))
+    return round(float(m.group(0)), 2) if m else None
 
 
 def clip_text(text: Any, limit: int = 420) -> str:
@@ -220,7 +231,7 @@ def fetch_amazon_voc(
         for row in raw_reviews[:max_reviews]:
             out["reviews"].append(
                 {
-                    "rating": row.get("star") or row.get("rating"),
+                    "rating": parse_rating_float(row.get("star") or row.get("rating")),
                     "title": clip_text(row.get("title"), 120),
                     "content": clip_text(row.get("content") or row.get("text") or row.get("body"), 420),
                     "verified": bool(row.get("verifiedPurchase") or row.get("purchased")),
@@ -287,13 +298,24 @@ def fetch_ecom_voc(
             data = resp.get("data") or {}
             prod = data.get("product") or {}
             summary = data.get("productSummary") or {}
+            prod_rating = prod.get("rating") if isinstance(prod.get("rating"), dict) else {}
+            rating_val = summary.get("ratingAverage")
+            if rating_val is None:
+                rating_val = summary.get("averageRating")
+            if rating_val is None:
+                rating_val = prod_rating.get("average") if prod_rating else prod.get("rating")
+            review_count_val = summary.get("totalCount")
+            if review_count_val is None:
+                review_count_val = summary.get("totalReviews")
+            if review_count_val is None:
+                review_count_val = prod_rating.get("count") if prod_rating else prod.get("reviewCount")
             out["detail"] = {
                 "title": prod.get("title"),
                 "price": prod.get("price"),
                 "availability": prod.get("availability"),
                 "brand": prod.get("brand"),
-                "rating": summary.get("averageRating") or prod.get("rating"),
-                "review_count": summary.get("totalReviews") or prod.get("reviewCount"),
+                "rating": rating_val,
+                "review_count": review_count_val,
                 "summary_status": summary.get("status"),
             }
             if data.get("ratingWarnings"):
@@ -325,7 +347,7 @@ def fetch_ecom_voc(
             for row in results_sorted[:max_reviews]:
                 out["reviews"].append(
                     {
-                        "rating": row.get("star"),
+                        "rating": parse_rating_float(row.get("star")),
                         "title": clip_text(row.get("title"), 120),
                         "content": clip_text(row.get("content"), 420),
                         "verified": bool(row.get("purchased")),
@@ -419,6 +441,12 @@ def run_voc(args: argparse.Namespace) -> Dict[str, Any]:
         est_total += est
         selected.append(target)
 
+    effective_timeout = (
+        float(args.timeout)
+        if args.timeout is not None
+        else (DEFAULT_TIMEOUT_FULL if args.mode == "full" else DEFAULT_TIMEOUT_STANDARD)
+    )
+
     t0 = time.monotonic()
     results: List[Dict[str, Any]] = []
     if selected:
@@ -435,7 +463,7 @@ def run_voc(args: argparse.Namespace) -> Dict[str, Any]:
                             include_reviews,
                             args.max_reviews,
                             api_key,
-                            args.timeout,
+                            effective_timeout,
                         )
                     )
                 else:
@@ -447,7 +475,7 @@ def run_voc(args: argparse.Namespace) -> Dict[str, Any]:
                             include_reviews,
                             args.max_reviews,
                             api_key,
-                            args.timeout,
+                            effective_timeout,
                         )
                     )
             for fut in futures:
@@ -458,6 +486,8 @@ def run_voc(args: argparse.Namespace) -> Dict[str, Any]:
 
     total_point_cost = round(sum(float(r.get("point_cost") or 0.0) for r in results), 3)
     return {
+        "mode": args.mode,
+        "timeout_sec": effective_timeout,
         "elapsed_ms": int((time.monotonic() - t0) * 1000),
         "total_point_cost": total_point_cost,
         "budget_cap": max_budget,
@@ -484,7 +514,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-targets", type=int, default=3, help="Max candidates to process (default: 3)")
     parser.add_argument("--include-detail", action="store_true", help="Also fetch full product-detail before reviews")
     parser.add_argument("--detail-only", action="store_true", help="Only fetch product-detail (skip reviews to save credits)")
-    parser.add_argument("--timeout", type=float, default=25.0, help="Per-request HTTP timeout in seconds (default: 25)")
+    parser.add_argument(
+        "--mode",
+        choices=["standard", "full"],
+        default="standard",
+        help="Timeout tier: standard (C-end, 25s default) or full (B-end, 60s default)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="Per-request HTTP timeout in seconds (default: 25 for standard, 60 for full)",
+    )
     parser.add_argument("--max-budget", type=float, default=DEFAULT_MAX_BUDGET, help="Hard credit circuit-breaker cap (max 35)")
     return parser
 

@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 API_ORIGIN = "https://scrapeapi.pangolinfo.com"
 DEFAULT_MAX_BUDGET = 35.0
+DEFAULT_TIMEOUT_QUICK = 15.0
+DEFAULT_TIMEOUT_FULL = 45.0
 CLIENT_SOURCE = "skill"
 
 AMAZON_MARKETS: Dict[str, Tuple[str, str, str]] = {
@@ -41,7 +43,7 @@ AMAZON_MARKETS: Dict[str, Tuple[str, str, str]] = {
     "BR": ("www.amazon.com.br", "01310-100", "BRL"),
     "IN": ("www.amazon.in", "110001", "INR"),
     "AE": ("www.amazon.ae", "", "AED"),
-    "SA": ("www.amazon.sa", "", "SAR"),
+    "BE": ("www.amazon.com.be", "1000", "EUR"),
     "NL": ("www.amazon.nl", "1011", "EUR"),
     "PL": ("www.amazon.pl", "00-001", "PLN"),
     "SE": ("www.amazon.se", "111 20", "SEK"),
@@ -56,6 +58,7 @@ COUNTRY_CURRENCY: Dict[str, str] = {
     "FR": "EUR",
     "IT": "EUR",
     "ES": "EUR",
+    "BE": "EUR",
     "NL": "EUR",
     "JP": "JPY",
     "KR": "KRW",
@@ -93,7 +96,7 @@ ACCESSORY_RE = re.compile(
 )
 
 BUNDLE_RE = re.compile(
-    r"\b(?:bundle(?:\s+with)?|combo|kit\s+with|pack\s+of\s+\d+|\d+[\s-]?pack|set\s+of\s+\d+)\b",
+    r"\b(?:bundle(?:\s+with)?|combo|kit\s+with|pack\s+of\s+(?:[2-9]|\d{2,})|(?:[2-9]|\d{2,})[\s-]?pack|set\s+of\s+(?:[2-9]|\d{2,}))\b",
     re.IGNORECASE,
 )
 
@@ -579,6 +582,7 @@ def select_platforms(
     mode: str,
     explicit_platforms: Optional[str],
     shopify_domain: Optional[str],
+    explicit_shopify_domain: bool = False,
 ) -> List[str]:
     if explicit_platforms:
         chosen = [p.strip().lower() for p in explicit_platforms.split(",") if p.strip()]
@@ -593,7 +597,7 @@ def select_platforms(
     else:
         chosen = ["amazon"]
 
-    if shopify_domain and "shopify" not in chosen:
+    if shopify_domain and "shopify" not in chosen and (not explicit_platforms or explicit_shopify_domain):
         chosen.append("shopify")
 
     valid: List[str] = []
@@ -624,12 +628,18 @@ def run_search(args: argparse.Namespace) -> Dict[str, Any]:
         country = "GB"
     brand_map = load_brand_domains()
     shopify_domain = resolve_shopify_domain(args.query, args.shopify_domain, brand_map)
-    platforms = select_platforms(country, args.mode, args.platforms, shopify_domain)
+    platforms = select_platforms(country, args.mode, args.platforms, shopify_domain, bool(args.shopify_domain))
 
     # Credit circuit-breaker before firing requests (1 credit/platform search)
     max_budget = max(0.0, min(float(args.max_budget), DEFAULT_MAX_BUDGET))
     if len(platforms) > max_budget:
         platforms = platforms[: int(max_budget)]
+
+    effective_timeout = (
+        float(args.timeout)
+        if args.timeout is not None
+        else (DEFAULT_TIMEOUT_FULL if args.mode == "full" else DEFAULT_TIMEOUT_QUICK)
+    )
 
     t0 = time.monotonic()
     results_by_platform: Dict[str, Dict[str, Any]] = {}
@@ -637,10 +647,10 @@ def run_search(args: argparse.Namespace) -> Dict[str, Any]:
         future_map = {}
         for p in platforms:
             if p == "amazon":
-                fut = pool.submit(fetch_amazon, args.query, country, args.zipcode, args.limit, api_key, args.timeout)
+                fut = pool.submit(fetch_amazon, args.query, country, args.zipcode, args.limit, api_key, effective_timeout)
             else:
                 fut = pool.submit(
-                    fetch_ecom_platform, p, args.query, country, shopify_domain, args.limit, api_key, args.timeout
+                    fetch_ecom_platform, p, args.query, country, shopify_domain, args.limit, api_key, effective_timeout
                 )
             future_map[fut] = p
         for fut in concurrent.futures.as_completed(future_map):
@@ -673,6 +683,8 @@ def run_search(args: argparse.Namespace) -> Dict[str, Any]:
         "query": args.query,
         "country": country,
         "shopify_domain": shopify_domain,
+        "mode": args.mode,
+        "timeout_sec": effective_timeout,
         "mode_hint": infer_mode_hint(args.query, brand_map),
         "elapsed_ms": elapsed_ms,
         "total_point_cost": round(total_point_cost, 3),
@@ -692,7 +704,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--platforms", default=None, help="Comma-separated platform override (e.g. amazon,walmart,bestbuy,target,costco)")
     parser.add_argument("--mode", choices=["quick", "full"], default="quick", help="quick (default, ~4-6 credits) or full (B2B all-channel)")
     parser.add_argument("--limit", type=int, default=10, help="Max items per platform (1-50, default: 10)")
-    parser.add_argument("--timeout", type=float, default=20.0, help="Per-platform HTTP timeout in seconds (default: 20)")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="Per-platform HTTP timeout in seconds (default: 15 for quick / C-end, 45 for full / B-end)",
+    )
     parser.add_argument("--zipcode", default=None, help="Optional Amazon delivery zipcode override")
     parser.add_argument("--max-budget", type=float, default=DEFAULT_MAX_BUDGET, help="Hard credit circuit-breaker cap (max 35)")
     return parser

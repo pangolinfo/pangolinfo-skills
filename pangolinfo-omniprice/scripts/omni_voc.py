@@ -47,8 +47,7 @@ AMAZON_DOMAINS: Dict[str, str] = {
     "SE": "www.amazon.se",
 }
 
-ECOM_PLATFORMS = {"shopify", "walmart", "bestbuy", "costco", "samsclub", "target", "naver", "tiktok", "homedepot", "loewe"}
-LOEWE_EU_COUNTRIES = {"EU", "DE", "FR", "IT", "ES", "GB", "UK"}
+ECOM_PLATFORMS = {"shopify", "walmart", "bestbuy", "costco", "samsclub", "target", "naver", "tiktok", "homedepot"}
 
 
 def load_api_key() -> str:
@@ -256,17 +255,7 @@ def fetch_ecom_voc(
     raw_country = str(target.get("country") or "").strip().upper()
     product_id = str(target.get("product_id") or "").strip() or None
     product_url = str(target.get("product_url") or "").strip() or None
-    if platform == "loewe":
-        if raw_country:
-            country = "EU" if raw_country in LOEWE_EU_COUNTRIES else "US"
-        elif product_url and "/eur/" in product_url.lower():
-            country = "EU"
-        else:
-            country = "US"
-    elif platform == "naver":
-        country = raw_country or "KR"
-    else:
-        country = raw_country or "US"
+    country = raw_country or ("KR" if platform == "naver" else "US")
 
     out: Dict[str, Any] = {
         "platform": platform,
@@ -298,18 +287,7 @@ def fetch_ecom_voc(
         out["warnings"].append("Target requires product_id or product_url")
         return out
 
-    do_detail = include_detail
-    do_reviews = include_reviews
-    if platform == "loewe":
-        # Loewe official storefront has no buyer review system; only product-detail (US/EU) is available.
-        do_detail = True
-        if do_reviews:
-            do_reviews = False
-            out["warnings"].append(
-                "Loewe official storefront does not have buyer reviews; fetched product-detail only."
-            )
-
-    if do_detail:
+    if include_detail:
         status, resp = post_json(f"/api/v1/ecommerce/{platform}/product-detail", base_body, api_key, timeout)
         out["point_cost"] += float(resp.get("pointCost") or 0.0)
         err_obj = (resp.get("data") or {}).get("error") if isinstance(resp.get("data"), dict) else None
@@ -347,10 +325,10 @@ def fetch_ecom_voc(
                 out["warnings"].extend(str(w) for w in data["ratingWarnings"])
         else:
             out["warnings"].append(f"detail_failed: http={status} code={resp.get('code')} msg={resp.get('message')}")
-            if not do_reviews:
+            if not include_reviews:
                 out["status"] = "timeout" if status == 504 else "error"
 
-    if do_reviews:
+    if include_reviews:
         review_body = dict(base_body)
         if platform != "tiktok":
             review_body["page"] = 1
@@ -400,9 +378,6 @@ def estimate_target_cost(target: Dict[str, Any], include_detail: bool, include_r
             cost += 1.0
         if include_reviews:
             cost += 5.0
-    elif platform == "loewe":
-        # Loewe has no reviews endpoint; always fetches product-detail only (0.8 credits).
-        cost += 0.8
     else:
         if include_detail:
             cost += 0.8

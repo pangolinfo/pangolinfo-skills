@@ -36,7 +36,7 @@ Don't unzip anything yourself. Just paste the block below to the AI agent you al
 | [`amazon-daily-competitor-radar`](amazon-daily-competitor-radar/SKILL.md) | Daily competitor monitoring — price, rank, and Buy Box changes. Triggers: "track ASIN X", "daily radar", "did my ranking drop", "did I lose the Buy Box". |
 | [`amazon-listing-optimization`](amazon-listing-optimization/SKILL.md) | Listing copy optimization — title, bullets, Search Terms, and VOC analysis. Triggers: "rewrite my listing", "improve my title", "my conversion is low". |
 | [`pangolinfo-ai-serp`](pangolinfo-ai-serp/SKILL.md) | Off-Amazon demand & sentiment research via Google — SERP, AI Overview, citation sources, trend comparison. Triggers: "search Google for X", "what does AI Overview say", "compare A vs B trends". |
-| [`pangolinfo-omniprice`](pangolinfo-omniprice/SKILL.md) | Cross-platform e-commerce search, same-SKU price comparison, category price-band benchmarking (P25/P50/P75), MAP monitoring & review VOC across 10 channels (Amazon, Walmart, Best Buy, Shopify, Target, Costco, Sam's Club, TikTok Shop, Naver, Home Depot). Triggers: "全网比价", "哪家最便宜", "跨平台选品价格带", "compare prices across Amazon Walmart Best Buy Home Depot". |
+| [`pangolinfo-omniprice`](pangolinfo-omniprice/SKILL.md) | Cross-platform e-commerce search, same-SKU price comparison, category price-band benchmarking (P25/P50/P75), MAP monitoring & review VOC across 11 channels (Amazon, Walmart, Best Buy, Shopify, Target, Costco, Sam's Club, TikTok Shop, Naver, Home Depot, Lowe's). Triggers: "全网比价", "哪家最便宜", "跨平台选品价格带", "compare prices across Amazon Walmart Best Buy Home Depot Lowe's". |
 
 ## Prerequisites
 

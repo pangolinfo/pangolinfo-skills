@@ -19,6 +19,7 @@ All requests target `https://scrapeapi.pangolinfo.com` using:
 | `tiktok` | `POST /api/v1/ecommerce/tiktok/search` | `/api/v1/ecommerce/tiktok/{product-detail,reviews,product-summary}` | `US` | 1 credit / call |
 | `naver` | `POST /api/v1/ecommerce/naver/search` | `/api/v1/ecommerce/naver/{product-detail,reviews,product-summary}` | `KR` | 1 credit / call |
 | `homedepot` | `POST /api/v1/ecommerce/homedepot/search` | `/api/v1/ecommerce/homedepot/{product-detail,reviews,product-summary}` | `US` | 1 credit / call |
+| `lowes` | `POST /api/v1/ecommerce/lowes/search` | `/api/v1/ecommerce/lowes/{product-detail,reviews,product-summary}` | `US` | 1 credit / call |
 
 ## 2. Amazon Marketplace Mapping
 
@@ -46,7 +47,7 @@ All requests target `https://scrapeapi.pangolinfo.com` using:
 
 - **Search**: `1.0` credit per platform call.
 - **Non-Amazon Product Detail**: `0.8` credits per call.
-- **Non-Amazon Reviews**: `0.8` credits per review returned. Native page sizes are fixed on several US sites (Walmart US = `10` → `8.0` credits/call, Best Buy US = `20` → `16.0` credits/call, TikTok = `5` → `4.0` credits/call); `omni_voc.py` omits `pageSize` for those sites and accounts for the exact native page cost in its credit circuit-breaker before trimming output to `--max-reviews`. For **Home Depot**, `omni_voc.py` passes `pageSize = max_reviews` (supports `1–100`, default `10`) to avoid paying for unused reviews.
+- **Non-Amazon Reviews**: `0.8` credits per review returned. Native page sizes are fixed on several US sites (Walmart US = `10` → `8.0` credits/call, Best Buy US = `20` → `16.0` credits/call, TikTok = `5` → `4.0` credits/call); `omni_voc.py` omits `pageSize` for those sites and accounts for the exact native page cost in its credit circuit-breaker before trimming output to `--max-reviews`. For **Home Depot** and **Lowe's**, `omni_voc.py` passes `pageSize = max_reviews` (supports `1–100`, default `10`) to avoid paying for unused reviews.
 - **Amazon Reviews (`amzReviewV2`)**: `5.0` credits per page.
 - **Amazon `code: 9206` (ASIN Redirect)**: Do NOT retry the same ASIN in a loop; record the redirect notice and skip or switch candidate.
 - **Non-Amazon HTTP 404 / `PRODUCT_NOT_FOUND` (`retryable: false`)**: Product is delisted/unavailable; do NOT retry.

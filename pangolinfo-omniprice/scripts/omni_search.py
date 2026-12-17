@@ -78,6 +78,7 @@ PLATFORM_SUPPORTED_COUNTRIES: Dict[str, set] = {
     "tiktok": {"US"},
     "naver": {"KR"},
     "homedepot": {"US"},
+    "lowes": {"US"},
     "shopify": set(),  # domain-scoped, any country
 }
 
@@ -94,19 +95,22 @@ BUILTIN_NON_SHOPIFY_HOSTS = {
     "tiktok.com",
     "naver.com",
     "homedepot.com",
+    "lowes.com",
 }
 
-HOMEDEPOT_QUERY_RE = re.compile(
-    r"\b(?:home\s*depot|homedepot|dewalt|milwaukee|makita|ryobi|ridgid|husky|craftsman|"
-    r"kobalt|ego\s+power|greenworks|worx|bosch|kohler|moen|delta\s+faucet|weber|traeger|"
+HOME_IMPROVEMENT_QUERY_RE = re.compile(
+    r"\b(?:home\s*depot|homedepot|lowe'?s|lowes|dewalt|milwaukee|makita|ryobi|ridgid|husky|craftsman|"
+    r"kobalt|allen\s*\+\s*roth|project\s+source|utilitech|harbor\s+breeze|"
+    r"ego\s+power|greenworks|worx|bosch|kohler|moen|delta\s+faucet|weber|traeger|"
     r"whirlpool|maytag|frigidaire|schlage|kwikset|ring|nest|ecobee|drill|impact\s+driver|"
     r"circular\s+saw|miter\s+saw|table\s+saw|chainsaw|lawn\s*mower|leaf\s+blower|"
     r"pressure\s+washer|generator|tool\s*box|workbench|faucet|toilet|vanity|ceiling\s+fan|"
-    r"thermostat|water\s+heater|smart\s+lock|garage\s+door|paint|lumber|plywood|tile|flooring|"
+    r"recessed\s+lighting|thermostat|water\s+heater|smart\s+lock|garage\s+door|paint|lumber|plywood|tile|flooring|"
     r"refrigerator|washer|dryer|dishwasher|air\s+conditioner|dehumidifier|patio|grill)\b|"
     r"(?:电钻|冲击钻|工具箱|割草机|高压清洗机|发电机|水龙头|马桶|浴室柜|吊扇|智能门锁|恒温器|热水器|油漆|地板|瓷砖|烤炉|冰箱|洗衣机|烘干机|洗碗机|除湿机)",
     re.IGNORECASE,
 )
+HOMEDEPOT_QUERY_RE = HOME_IMPROVEMENT_QUERY_RE
 
 REFURBISHED_RE = re.compile(
     r"\b(?:refurbished|renewed|open[\s-]?box|pre[\s-]?owned|preowned|used|restored|"
@@ -495,7 +499,7 @@ def fetch_ecom_platform(
         payload["domain"] = shopify_domain
     else:
         payload["country"] = country
-        if platform in ("walmart", "bestbuy", "homedepot"):
+        if platform in ("walmart", "bestbuy", "homedepot", "lowes"):
             payload["page"] = 1
 
     status, resp = post_json(f"/api/v1/ecommerce/{platform}/search", payload, api_key, timeout)
@@ -614,16 +618,16 @@ def select_platforms(
     explicit_shopify_domain: bool = False,
     query: str = "",
 ) -> List[str]:
-    is_homedepot_query = bool(HOMEDEPOT_QUERY_RE.search(query or ""))
+    is_home_improvement_query = bool(HOME_IMPROVEMENT_QUERY_RE.search(query or ""))
 
     if explicit_platforms:
         chosen = [p.strip().lower() for p in explicit_platforms.split(",") if p.strip()]
     elif country == "US":
         chosen = ["amazon", "walmart", "bestbuy", "target", "costco"]
-        if is_homedepot_query:
-            chosen.append("homedepot")
+        if is_home_improvement_query:
+            chosen.extend(["homedepot", "lowes"])
         if mode == "full":
-            chosen.extend(["samsclub", "tiktok", "homedepot"])
+            chosen.extend(["samsclub", "tiktok", "homedepot", "lowes"])
     elif country == "CA":
         chosen = ["amazon", "walmart", "bestbuy", "costco"]
     elif country == "KR":
@@ -677,7 +681,7 @@ def run_search(args: argparse.Namespace) -> Dict[str, Any]:
 
     t0 = time.monotonic()
     results_by_platform: Dict[str, Dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(platforms)))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, max(1, len(platforms)))) as pool:
         future_map = {}
         for p in platforms:
             if p == "amazon":
@@ -735,7 +739,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--query", required=True, help="Product keyword or exact model name")
     parser.add_argument("--country", default="US", help="2-letter country code (default: US)")
     parser.add_argument("--shopify-domain", default=None, help="Optional Shopify storefront domain (e.g. us.roborock.com)")
-    parser.add_argument("--platforms", default=None, help="Comma-separated platform override (e.g. amazon,walmart,bestbuy,target,costco,homedepot)")
+    parser.add_argument("--platforms", default=None, help="Comma-separated platform override (e.g. amazon,walmart,bestbuy,target,costco,homedepot,lowes)")
     parser.add_argument("--mode", choices=["quick", "full"], default="quick", help="quick (default, ~4-6 credits) or full (B2B all-channel)")
     parser.add_argument("--limit", type=int, default=10, help="Max items per platform (1-50, default: 10)")
     parser.add_argument(

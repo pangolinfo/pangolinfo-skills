@@ -47,7 +47,7 @@ AMAZON_DOMAINS: Dict[str, str] = {
     "SE": "www.amazon.se",
 }
 
-ECOM_PLATFORMS = {"shopify", "walmart", "bestbuy", "costco", "samsclub", "target", "naver", "tiktok", "homedepot"}
+ECOM_PLATFORMS = {"shopify", "walmart", "bestbuy", "costco", "samsclub", "target", "naver", "tiktok", "homedepot", "lowes"}
 
 
 def load_api_key() -> str:
@@ -332,8 +332,8 @@ def fetch_ecom_voc(
         review_body = dict(base_body)
         if platform != "tiktok":
             review_body["page"] = 1
-        if platform == "homedepot":
-            # Home Depot supports explicit pageSize (1-100, default 10); cap to max_reviews to control credit cost.
+        if platform in ("homedepot", "lowes"):
+            # Home Depot and Lowe's support explicit pageSize (1-100, default 10); cap to max_reviews to control credit cost.
             review_body["pageSize"] = max(1, min(100, max_reviews))
         # For fixed-page platforms (Walmart US=10, Best Buy US=20, TikTok=5), omit pageSize and trim locally.
         status, resp = post_json(f"/api/v1/ecommerce/{platform}/reviews", review_body, api_key, timeout)

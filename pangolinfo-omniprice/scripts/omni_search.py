@@ -52,6 +52,7 @@ AMAZON_MARKETS: Dict[str, Tuple[str, str, str]] = {
 COUNTRY_CURRENCY: Dict[str, str] = {
     "US": "USD",
     "CA": "CAD",
+    "EU": "EUR",
     "GB": "GBP",
     "UK": "GBP",
     "DE": "EUR",
@@ -77,8 +78,45 @@ PLATFORM_SUPPORTED_COUNTRIES: Dict[str, set] = {
     "target": {"US"},
     "tiktok": {"US"},
     "naver": {"KR"},
+    "homedepot": {"US"},
+    "loewe": {"US", "EU", "DE", "FR", "IT", "ES", "GB"},
     "shopify": set(),  # domain-scoped, any country
 }
+
+BUILTIN_NON_SHOPIFY_HOSTS = {
+    "amazon.com",
+    "walmart.com",
+    "walmart.ca",
+    "bestbuy.com",
+    "bestbuy.ca",
+    "costco.com",
+    "costco.ca",
+    "samsclub.com",
+    "target.com",
+    "tiktok.com",
+    "naver.com",
+    "homedepot.com",
+    "loewe.com",
+}
+
+HOMEDEPOT_QUERY_RE = re.compile(
+    r"\b(?:home\s*depot|homedepot|dewalt|milwaukee|makita|ryobi|ridgid|husky|craftsman|"
+    r"kobalt|ego\s+power|greenworks|worx|bosch|kohler|moen|delta\s+faucet|weber|traeger|"
+    r"whirlpool|maytag|frigidaire|schlage|kwikset|ring|nest|ecobee|drill|impact\s+driver|"
+    r"circular\s+saw|miter\s+saw|table\s+saw|chainsaw|lawn\s*mower|leaf\s+blower|"
+    r"pressure\s+washer|generator|tool\s*box|workbench|faucet|toilet|vanity|ceiling\s+fan|"
+    r"thermostat|water\s+heater|smart\s+lock|garage\s+door|paint|lumber|plywood|tile|flooring|"
+    r"refrigerator|washer|dryer|dishwasher|air\s+conditioner|dehumidifier|patio|grill)\b|"
+    r"(?:电钻|冲击钻|工具箱|割草机|高压清洗机|发电机|水龙头|马桶|浴室柜|吊扇|智能门锁|恒温器|热水器|油漆|地板|瓷砖|烤炉|冰箱|洗衣机|烘干机|洗碗机|除湿机)",
+    re.IGNORECASE,
+)
+
+LOEWE_QUERY_RE = re.compile(
+    r"\b(?:loewe|loewe\.com|puzzle\s+bag|flamenco\s+(?:bag|clutch|purse)|hammock\s+bag|"
+    r"squeeze\s+bag|pebble\s+bucket|paula'?s\s+ibiza|anagram\s+(?:basket|tote|wallet|belt|brooch|scarf))\b|"
+    r"(?:罗意威)",
+    re.IGNORECASE,
+)
 
 REFURBISHED_RE = re.compile(
     r"\b(?:refurbished|renewed|open[\s-]?box|pre[\s-]?owned|preowned|used|restored|"
@@ -157,7 +195,8 @@ def resolve_shopify_domain(query: str, explicit_domain: Optional[str], brand_map
     domain_match = re.search(r"\b([a-z0-9-]+(?:\.[a-z0-9-]+)+)\b", query.lower())
     if domain_match:
         cand = domain_match.group(1)
-        if cand.endswith((".com", ".co", ".io", ".shop", ".store", ".net", ".org")):
+        root_host = cand[4:] if cand.startswith("www.") else cand
+        if cand.endswith((".com", ".co", ".io", ".shop", ".store", ".net", ".org")) and root_host not in BUILTIN_NON_SHOPIFY_HOSTS:
             return cand
     tokens = re.findall(r"[a-z0-9]+", query.lower())
     token_set = set(tokens)
@@ -313,6 +352,8 @@ def infer_mode_hint(query: str, brand_map: Dict[str, str]) -> str:
     tokens = re.findall(r"[a-z0-9]+", query.lower())
     if any(t in brand_map for t in tokens) and len(tokens) >= 2:
         return "exact_model"
+    if LOEWE_QUERY_RE.search(query or "") and len(tokens) >= 2:
+        return "exact_model"
     return "broad_category"
 
 
@@ -423,7 +464,7 @@ def fetch_amazon(
                 "platform": "amazon",
                 "product_id": asin or None,
                 "title": title,
-                "brand_guess": guess_brand(title, row.get("brand")),
+                "brand_guess": guess_brand(title, row.get("brand") or ("Loewe" if platform == "loewe" else None)),
                 "model_tokens": extract_model_tokens(title),
                 "price": parse_price(row.get("price")),
                 "currency": default_currency,
@@ -466,7 +507,7 @@ def fetch_ecom_platform(
         payload["domain"] = shopify_domain
     else:
         payload["country"] = country
-        if platform in ("walmart", "bestbuy"):
+        if platform in ("walmart", "bestbuy", "homedepot", "loewe"):
             payload["page"] = 1
 
     status, resp = post_json(f"/api/v1/ecommerce/{platform}/search", payload, api_key, timeout)
@@ -496,7 +537,7 @@ def fetch_ecom_platform(
                 "platform": platform,
                 "product_id": str(row.get("product_id") or row.get("productId") or "").strip() or None,
                 "title": title or (url or ""),
-                "brand_guess": guess_brand(title, row.get("brand")),
+                "brand_guess": guess_brand(title, row.get("brand") or ("Loewe" if platform == "loewe" else None)),
                 "model_tokens": extract_model_tokens(title),
                 "price": parse_price(row.get("price")),
                 "currency": str(row.get("currency") or default_currency).upper(),
@@ -583,19 +624,31 @@ def select_platforms(
     explicit_platforms: Optional[str],
     shopify_domain: Optional[str],
     explicit_shopify_domain: bool = False,
+    query: str = "",
 ) -> List[str]:
+    is_loewe_query = bool(LOEWE_QUERY_RE.search(query or ""))
+    is_homedepot_query = bool(HOMEDEPOT_QUERY_RE.search(query or ""))
+
     if explicit_platforms:
         chosen = [p.strip().lower() for p in explicit_platforms.split(",") if p.strip()]
     elif country == "US":
         chosen = ["amazon", "walmart", "bestbuy", "target", "costco"]
+        if is_homedepot_query:
+            chosen.append("homedepot")
+        if is_loewe_query:
+            chosen.append("loewe")
         if mode == "full":
-            chosen.extend(["samsclub", "tiktok"])
+            chosen.extend(["samsclub", "tiktok", "homedepot"])
     elif country == "CA":
         chosen = ["amazon", "walmart", "bestbuy", "costco"]
     elif country == "KR":
         chosen = ["naver"]
+    elif country == "EU":
+        chosen = ["loewe"]
     else:
         chosen = ["amazon"]
+        if is_loewe_query and country in PLATFORM_SUPPORTED_COUNTRIES["loewe"]:
+            chosen.append("loewe")
 
     if shopify_domain and "shopify" not in chosen and (not explicit_platforms or explicit_shopify_domain):
         chosen.append("shopify")
@@ -628,7 +681,7 @@ def run_search(args: argparse.Namespace) -> Dict[str, Any]:
         country = "GB"
     brand_map = load_brand_domains()
     shopify_domain = resolve_shopify_domain(args.query, args.shopify_domain, brand_map)
-    platforms = select_platforms(country, args.mode, args.platforms, shopify_domain, bool(args.shopify_domain))
+    platforms = select_platforms(country, args.mode, args.platforms, shopify_domain, bool(args.shopify_domain), args.query)
 
     # Credit circuit-breaker before firing requests (1 credit/platform search)
     max_budget = max(0.0, min(float(args.max_budget), DEFAULT_MAX_BUDGET))
@@ -643,7 +696,7 @@ def run_search(args: argparse.Namespace) -> Dict[str, Any]:
 
     t0 = time.monotonic()
     results_by_platform: Dict[str, Dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, max(1, len(platforms)))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(platforms)))) as pool:
         future_map = {}
         for p in platforms:
             if p == "amazon":
@@ -701,7 +754,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--query", required=True, help="Product keyword or exact model name")
     parser.add_argument("--country", default="US", help="2-letter country code (default: US)")
     parser.add_argument("--shopify-domain", default=None, help="Optional Shopify storefront domain (e.g. us.roborock.com)")
-    parser.add_argument("--platforms", default=None, help="Comma-separated platform override (e.g. amazon,walmart,bestbuy,target,costco)")
+    parser.add_argument("--platforms", default=None, help="Comma-separated platform override (e.g. amazon,walmart,bestbuy,target,costco,homedepot,loewe)")
     parser.add_argument("--mode", choices=["quick", "full"], default="quick", help="quick (default, ~4-6 credits) or full (B2B all-channel)")
     parser.add_argument("--limit", type=int, default=10, help="Max items per platform (1-50, default: 10)")
     parser.add_argument(

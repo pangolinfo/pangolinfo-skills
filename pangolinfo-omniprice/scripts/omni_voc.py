@@ -47,7 +47,8 @@ AMAZON_DOMAINS: Dict[str, str] = {
     "SE": "www.amazon.se",
 }
 
-ECOM_PLATFORMS = {"shopify", "walmart", "bestbuy", "costco", "samsclub", "target", "naver", "tiktok"}
+ECOM_PLATFORMS = {"shopify", "walmart", "bestbuy", "costco", "samsclub", "target", "naver", "tiktok", "homedepot", "loewe"}
+LOEWE_EU_COUNTRIES = {"EU", "DE", "FR", "IT", "ES", "GB", "UK"}
 
 
 def load_api_key() -> str:
@@ -252,9 +253,20 @@ def fetch_ecom_voc(
     timeout: float,
 ) -> Dict[str, Any]:
     platform = str(target.get("platform") or "").strip().lower()
-    country = str(target.get("country") or ("KR" if platform == "naver" else "US")).upper()
+    raw_country = str(target.get("country") or "").strip().upper()
     product_id = str(target.get("product_id") or "").strip() or None
     product_url = str(target.get("product_url") or "").strip() or None
+    if platform == "loewe":
+        if raw_country:
+            country = "EU" if raw_country in LOEWE_EU_COUNTRIES else "US"
+        elif product_url and "/eur/" in product_url.lower():
+            country = "EU"
+        else:
+            country = "US"
+    elif platform == "naver":
+        country = raw_country or "KR"
+    else:
+        country = raw_country or "US"
 
     out: Dict[str, Any] = {
         "platform": platform,
@@ -286,7 +298,18 @@ def fetch_ecom_voc(
         out["warnings"].append("Target requires product_id or product_url")
         return out
 
-    if include_detail:
+    do_detail = include_detail
+    do_reviews = include_reviews
+    if platform == "loewe":
+        # Loewe official storefront has no buyer review system; only product-detail (US/EU) is available.
+        do_detail = True
+        if do_reviews:
+            do_reviews = False
+            out["warnings"].append(
+                "Loewe official storefront does not have buyer reviews; fetched product-detail only."
+            )
+
+    if do_detail:
         status, resp = post_json(f"/api/v1/ecommerce/{platform}/product-detail", base_body, api_key, timeout)
         out["point_cost"] += float(resp.get("pointCost") or 0.0)
         err_obj = (resp.get("data") or {}).get("error") if isinstance(resp.get("data"), dict) else None
@@ -324,15 +347,17 @@ def fetch_ecom_voc(
                 out["warnings"].extend(str(w) for w in data["ratingWarnings"])
         else:
             out["warnings"].append(f"detail_failed: http={status} code={resp.get('code')} msg={resp.get('message')}")
-            if not include_reviews:
+            if not do_reviews:
                 out["status"] = "timeout" if status == 504 else "error"
 
-    if include_reviews:
+    if do_reviews:
         review_body = dict(base_body)
         if platform != "tiktok":
             review_body["page"] = 1
-        # Omit pageSize so each platform uses its native fixed/default page size
-        # (e.g. Walmart US=10, Best Buy US=20, TikTok=5), then trim locally to max_reviews.
+        if platform == "homedepot":
+            # Home Depot supports explicit pageSize (1-100, default 10); cap to max_reviews to control credit cost.
+            review_body["pageSize"] = max(1, min(100, max_reviews))
+        # For fixed-page platforms (Walmart US=10, Best Buy US=20, TikTok=5), omit pageSize and trim locally.
         status, resp = post_json(f"/api/v1/ecommerce/{platform}/reviews", review_body, api_key, timeout)
         out["point_cost"] += float(resp.get("pointCost") or 0.0)
         err_obj = (resp.get("data") or {}).get("error") if isinstance(resp.get("data"), dict) else None
@@ -375,6 +400,9 @@ def estimate_target_cost(target: Dict[str, Any], include_detail: bool, include_r
             cost += 1.0
         if include_reviews:
             cost += 5.0
+    elif platform == "loewe":
+        # Loewe has no reviews endpoint; always fetches product-detail only (0.8 credits).
+        cost += 0.8
     else:
         if include_detail:
             cost += 0.8

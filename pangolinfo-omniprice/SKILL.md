@@ -2,9 +2,9 @@
 name: pangolinfo-omniprice
 description: |
   跨平台电商搜索、全网同款比价、异品价格带分析与真实买家评论（VOC）推荐技能（Pangolinfo OmniPrice Radar）。
-  Use when: 用户需要跨 Amazon、Walmart、Best Buy、Shopify 品牌独立站、Target、Costco、Sam's Club、TikTok Shop、Naver 等平台搜索商品、对比全网同款全新底价、分析品类价格带（P25/P50/P75）、查看买家真实优缺点评价避坑、做跨境多渠道选品调研、渠道破价（MAP）监控或导购下单推荐 / compare prices across Amazon, Walmart, Best Buy, Target, Costco, Shopify, find cheapest brand-new price, cross-channel price band analysis, or multi-platform review VOC.
+  Use when: 用户需要跨 Amazon、Walmart、Best Buy、Shopify 品牌独立站、Target、Costco、Sam's Club、TikTok Shop、Naver、Home Depot、Loewe 官网等平台搜索商品、对比全网同款全新底价、分析品类价格带（P25/P50/P75）、查看买家真实优缺点评价避坑、做跨境多渠道选品调研、渠道破价（MAP）监控或导购下单推荐 / compare prices across Amazon, Walmart, Best Buy, Target, Costco, Home Depot, Loewe, Shopify, find cheapest brand-new price, cross-channel price band analysis, or multi-platform review VOC.
   NOT for: 纯 Amazon 底层类目树/利基筛选（用 pangolinfo-amazon-niche）/ 纯 Amazon Listing 文案改写（用 amazon-listing-optimization）/ 纯 Google AI Overview 与站外趋势检索（用 pangolinfo-ai-serp）。
-version: 1.0.0
+version: 1.1.0
 mcp_tools_used:
   - pangolinfo_scrape
   - collect_ecommerce_data
@@ -16,7 +16,7 @@ applies_to: [claude-code, workbuddy, cursor, cline, windsurf, codex, openclaw]
 
 # Pangolinfo OmniPrice Radar（穿山甲全网比价雷达）
 
-基于 [Pangolinfo 实时数据采集底座](https://docs.pangolinfo.com/) 的跨 9 大电商平台（Amazon / Walmart / Best Buy / Shopify 独立站 / Target / Costco / Sam's Club / TikTok Shop / Naver Shopping）智能检索、同品比价、异品比类与评论 VOC 决策技能。
+基于 [Pangolinfo 实时数据采集底座](https://docs.pangolinfo.com/) 的跨 11 大电商平台（Amazon / Walmart / Best Buy / Shopify 独立站 / Target / Costco / Sam's Club / TikTok Shop / Naver Shopping / Home Depot / Loewe 官网）智能检索、同品比价、异品比类与评论 VOC 决策技能。
 
 > **安全与零依赖声明**：`scripts/omni_search.py`、`scripts/omni_voc.py` 与 `scripts/omni_b2b.py` 仅使用 Python 3.9+ 标准库（零第三方包），仅向 `https://scrapeapi.pangolinfo.com` 发起 HTTPS 请求，所有请求自动携带 `X-Pangolinfo-Client-Source: skill`。
 
@@ -50,11 +50,11 @@ applies_to: [claude-code, workbuddy, cursor, cline, windsurf, codex, openclaw]
 1. **角色模式**：
    - **C 端买手比价模式**：含“买哪个 / 最便宜 / 底价 / 划算 / 避坑 / 推荐 / 链接”或只丢出一个具体商品型号。
    - **B 端选品监控模式**：含“选品 / 价格带 / P50 / 竞品监控 / 破价 / MAP / 广告占比 / 市场格局 / 差评改良”。
-2. **站点国家**：默认 `US`（支持 `CA / GB / DE / FR / IT / ES / JP / AU / KR`；搜索韩国 Naver 时自动用 `KR`）。
-3. **Shopify 独立站 `domain` 智能补全**：
-   - 用户显式给出域名（如 `us.roborock.com`、`www.allbirds.com`）→ 传 `--shopify-domain`。
-   - 搜索词包含知名 DTC 品牌名（如 Roborock / Anker / Soundcore / EcoFlow / Allbirds 等）→ 脚本自动查 `references/brand_domains.json` 回填 `domain`。
-   - 纯泛品类词且未指定独立站 → 不强行传 `domain`，避免无效报错。
+2. **站点国家**：默认 `US`（支持 `CA / EU / GB / DE / FR / IT / ES / JP / AU / KR`；搜索韩国 Naver 时自动用 `KR`；搜索欧洲奢品 Loewe 官网时支持 `US / EU / DE / FR / ES / IT / GB`）。
+3. **垂直/品牌渠道智能路由**：
+   - **Shopify 独立站**：显式给出域名（如 `us.roborock.com`）→ 传 `--shopify-domain`；含知名 DTC 品牌名 → 自动查 `references/brand_domains.json` 回填 `domain`；纯泛品类词不强行传 `domain`。
+   - **Home Depot（US）**：`--mode full` 自动包含；`--mode quick` 下若搜索词命中工具/建材/家电/家居品牌或品类（如 DeWalt / Milwaukee / drill / faucet / appliance）也会自动纳入，或显式传 `--platforms ...,homedepot`。
+   - **Loewe 官网（US/EU/DE/FR/ES/IT/GB）**：搜索词含 `Loewe` / `罗意威` / 标志性包款（如 Puzzle / Flamenco / Hammock）或 `--country EU` 时自动纳入，或显式传 `--platforms ...,loewe`；避免对普通日用品词白耗积点。
 
 ### Step 2 — 多平台并发采集与清洗（Concurrent Fetch & Sanitizer）
 
@@ -64,11 +64,13 @@ applies_to: [claude-code, workbuddy, cursor, cline, windsurf, codex, openclaw]
 # C 端极速比价 / 标准推荐（--mode quick 自动使用 15s 单平台超时，约 4-6 积点）
 python3 scripts/omni_search.py --query "<关键词>" --country "US" --limit 10 --mode quick
 
-# B 端全渠道选品监控（--mode full 自动使用 45s 单平台超时，覆盖 Amazon/Walmart/BestBuy/Target/Costco/SamsClub/TikTok + 可选 Shopify）
+# B 端全渠道选品监控（--mode full 自动使用 45s 单平台超时，覆盖 Amazon/Walmart/BestBuy/Target/Costco/SamsClub/TikTok/HomeDepot + 可选 Shopify/Loewe）
 python3 scripts/omni_search.py --query "<关键词>" --country "US" --limit 15 --mode full
 
-# 指定独立站或指定平台组合
+# 指定独立站或垂直/奢品平台组合
 python3 scripts/omni_search.py --query "Roborock Qrevo" --country "US" --shopify-domain "us.roborock.com"
+python3 scripts/omni_search.py --query "DeWalt 20V cordless drill" --country "US" --platforms amazon,walmart,homedepot --mode full
+python3 scripts/omni_search.py --query "Loewe Puzzle bag" --country "DE" --platforms amazon,loewe --mode quick
 ```
 
 脚本已确定性完成以下清洗，直接读取其 JSON 输出中的 `platform_stats` 和 `normalized_items`：
@@ -107,7 +109,10 @@ python3 scripts/omni_voc.py \
 # '[{"platform":"walmart","country":"US","product_id":"17835006350"}]' | python scripts/omni_voc.py --targets - --max-reviews 8
 ```
 
-- 需要补齐 Target / Costco / Shopify 等平台实时价格与库存时，加 `--include-detail`（或仅查详情不抓评论时加 `--detail-only`）。
+- 需要补齐 Target / Costco / Shopify / Home Depot / Loewe 等平台实时价格与库存时，加 `--include-detail`（或仅查详情不抓评论时加 `--detail-only`）。
+- **平台特性边界**：
+  - **Home Depot**：支持 `product-detail`（自动合并评分汇总）与 `reviews`（按 `--max-reviews` 精确传 `pageSize` 控费）。
+  - **Loewe**：官网无买家评论体系，脚本会自动跳过 `/reviews`、仅拉取 `product-detail`（`0.8` 积点），并将 `DE/FR/ES/IT/GB` 自动映射为详情支持的 `EU` 站点。
 - **严格边界**：
   - Amazon 返回 `status: "redirected"`（`code: 9206`）时**严禁自动重试原 ASIN**，如实提示或换备选 ASIN。
   - 非 Amazon 返回 `status: "not_found"`（HTTP 404 `PRODUCT_NOT_FOUND`）时直接标注商品已下架失效，**绝不重试**。
@@ -146,7 +151,7 @@ python3 scripts/omni_b2b.py alexa --asin B09XS7JWHH
    （每行链接格式 `[去 Amazon 购买](url)`；如有官翻低价，在表下单独一行说明“官翻备选与避坑提示”）
 3. **同品类平替 / 升级款对比**（若为泛品类或混合查询）。
 4. **真实买家评论红黑榜**（若触发了 Step 4）：Top 3 爽点 + Top 3 雷区 + 下单建议。
-5. **底部信息**：标注超时/未覆盖平台（如有）+ `*数据由 Pangolinfo OmniPrice 实时跨平台引擎驱动（覆盖 9 大北美/全球电商渠道，本次耗时 Xs，消耗 Y 积点）*`。
+5. **底部信息**：标注超时/未覆盖平台（如有）+ `*数据由 Pangolinfo OmniPrice 实时跨平台引擎驱动（覆盖 11 大北美/欧洲/全球电商渠道，本次耗时 Xs，消耗 Y 积点）*`。
 
 #### B 端输出模板（跨渠道选品、价格带与破价监控）
 1. **核心市场格局结论**：3 点以内直击价格带错位、竞争密度与切入机会。

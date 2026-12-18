@@ -391,7 +391,7 @@ def estimate_target_cost(target: Dict[str, Any], include_detail: bool, include_r
                 n = 10
             else:
                 n = max(1, min(10, max_reviews))
-            cost += 0.8 * n
+            cost += 0.8 * max(1, n)
     return round(cost, 3)
 
 

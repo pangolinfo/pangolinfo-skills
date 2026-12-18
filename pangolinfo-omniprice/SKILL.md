@@ -4,7 +4,7 @@ description: |
   跨平台电商搜索、全网同款比价、异品价格带分析与真实买家评论（VOC）推荐技能（Pangolinfo OmniPrice Radar）。
   Use when: 用户需要跨 Amazon、Walmart、Best Buy、Shopify 品牌独立站、Target、Costco、Sam's Club、TikTok Shop、Naver、Home Depot、Lowe's 等平台搜索商品、对比全网同款全新底价、分析品类价格带（P25/P50/P75）、查看买家真实优缺点评价避坑、做跨境多渠道选品调研、渠道破价（MAP）监控或导购下单推荐 / compare prices across Amazon, Walmart, Best Buy, Target, Costco, Home Depot, Lowe's, Shopify, find cheapest brand-new price, cross-channel price band analysis, or multi-platform review VOC.
   NOT for: 纯 Amazon 底层类目树/利基筛选（用 pangolinfo-amazon-niche）/ 纯 Amazon Listing 文案改写（用 amazon-listing-optimization）/ 纯 Google AI Overview 与站外趋势检索（用 pangolinfo-ai-serp）。
-version: 1.2.0
+version: 1.2.1
 mcp_tools_used:
   - pangolinfo_scrape
   - collect_ecommerce_data
@@ -109,7 +109,7 @@ python3 scripts/omni_voc.py \
 
 - 需要补齐 Target / Costco / Shopify / Home Depot / Lowe's 等平台实时价格与库存时，加 `--include-detail`（或仅查详情不抓评论时加 `--detail-only`）。
 - **平台特性边界**：
-  - **Home Depot & Lowe's**：均支持 `product-detail`（自动合并评分汇总）与 `reviews`（按 `--max-reviews` 精确传 `pageSize` 控费）。
+  - **Home Depot & Lowe's**：均支持 `product-detail`（自动合并评分汇总）与 `reviews`（按 `--max-reviews` 精确传 `pageSize` 控费）；其中 **Lowe's** 额外支持评论排序参数 `--review-sort`（或在单个 target 中传 `"sort"`：`newest` / `oldest` / `highest` / `lowest` / `helpful` / `relevance`，默认 `newest`，如挖痛点时可直传 `lowest` 或 `helpful`）。
 - **严格边界**：
   - Amazon 返回 `status: "redirected"`（`code: 9206`）时**严禁自动重试原 ASIN**，如实提示或换备选 ASIN。
   - 非 Amazon 返回 `status: "not_found"`（HTTP 404 `PRODUCT_NOT_FOUND`）时直接标注商品已下架失效，**绝不重试**。

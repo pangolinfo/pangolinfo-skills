@@ -48,6 +48,7 @@ AMAZON_DOMAINS: Dict[str, str] = {
 }
 
 ECOM_PLATFORMS = {"shopify", "walmart", "bestbuy", "costco", "samsclub", "target", "naver", "tiktok", "homedepot", "lowes"}
+LOWES_REVIEW_SORTS = ("newest", "oldest", "highest", "lowest", "helpful", "relevance")
 
 
 def load_api_key() -> str:
@@ -250,6 +251,7 @@ def fetch_ecom_voc(
     max_reviews: int,
     api_key: str,
     timeout: float,
+    review_sort: Optional[str] = None,
 ) -> Dict[str, Any]:
     platform = str(target.get("platform") or "").strip().lower()
     raw_country = str(target.get("country") or "").strip().upper()
@@ -335,6 +337,18 @@ def fetch_ecom_voc(
         if platform in ("homedepot", "lowes"):
             # Home Depot and Lowe's support explicit pageSize (1-100, default 10); cap to max_reviews to control credit cost.
             review_body["pageSize"] = max(1, min(100, max_reviews))
+        explicit_sort = str(target.get("sort") or review_sort or "").strip().lower() or None
+        applied_sort: Optional[str] = None
+        if explicit_sort:
+            if platform == "lowes" and explicit_sort in LOWES_REVIEW_SORTS:
+                review_body["sort"] = explicit_sort
+                applied_sort = explicit_sort
+            elif platform == "lowes":
+                out["warnings"].append(
+                    f"Ignoring unsupported Lowe's review sort '{explicit_sort}'; allowed: {', '.join(LOWES_REVIEW_SORTS)}"
+                )
+            elif target.get("sort"):
+                out["warnings"].append(f"Review sort is only supported for Lowe's; ignoring sort='{explicit_sort}' for {platform}.")
         # For fixed-page platforms (Walmart US=10, Best Buy US=20, TikTok=5), omit pageSize and trim locally.
         status, resp = post_json(f"/api/v1/ecommerce/{platform}/reviews", review_body, api_key, timeout)
         out["point_cost"] += float(resp.get("pointCost") or 0.0)
@@ -343,13 +357,18 @@ def fetch_ecom_voc(
             out["status"] = "not_found"
             out["warnings"].append("Reviews endpoint reported PRODUCT_NOT_FOUND (404); not retrying.")
         elif status < 400 and resp.get("code") == 0:
-            results = (resp.get("data") or {}).get("results") or []
-            results_sorted = sorted(
-                (r for r in results if isinstance(r, dict)),
-                key=lambda r: (1 if r.get("purchased") else 0, len(str(r.get("content") or ""))),
-                reverse=True,
+            results = [r for r in ((resp.get("data") or {}).get("results") or []) if isinstance(r, dict)]
+            # Preserve server-side ordering when an explicit sort was requested; otherwise prioritize verified + informative reviews.
+            ordered_results = (
+                results
+                if applied_sort
+                else sorted(
+                    results,
+                    key=lambda r: (1 if r.get("purchased") else 0, len(str(r.get("content") or ""))),
+                    reverse=True,
+                )
             )
-            for row in results_sorted[:max_reviews]:
+            for row in ordered_results[:max_reviews]:
                 out["reviews"].append(
                     {
                         "rating": parse_rating_float(row.get("star")),
@@ -481,6 +500,7 @@ def run_voc(args: argparse.Namespace) -> Dict[str, Any]:
                             args.max_reviews,
                             api_key,
                             effective_timeout,
+                            args.review_sort,
                         )
                     )
             for fut in futures:
@@ -516,6 +536,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to a UTF-8 JSON file containing the candidate targets array (recommended on Windows PowerShell)",
     )
     parser.add_argument("--max-reviews", type=int, default=8, help="Max reviews returned per candidate (default: 8, capped at 10)")
+    parser.add_argument(
+        "--review-sort",
+        choices=list(LOWES_REVIEW_SORTS),
+        default=None,
+        help="Optional review sort order (currently supported on Lowe's: newest, oldest, highest, lowest, helpful, relevance)",
+    )
     parser.add_argument("--max-targets", type=int, default=3, help="Max candidates to process (default: 3)")
     parser.add_argument("--include-detail", action="store_true", help="Also fetch full product-detail before reviews")
     parser.add_argument("--detail-only", action="store_true", help="Only fetch product-detail (skip reviews to save credits)")
